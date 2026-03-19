@@ -43,4 +43,6 @@ urlpatterns = [
     path("delete/r/<int:recipe_id>/", views.delete_recipe, name="delete_recipe"),
     path("delete/u/<int:pantry_id>/<int:unit_id>/", views.delete_unit, name="delete_unit"),
     path("clear/", views.clear, name="clear"),
+    path("barcode/", views.barcode_scanner, name="barcode_scanner"),
+    path("barcode/lookup/", views.barcode_lookup, name="barcode_lookup"),
 ]

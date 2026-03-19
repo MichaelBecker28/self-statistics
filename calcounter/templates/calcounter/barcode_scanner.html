@@ -1,0 +1,167 @@
+<header style="position:relative;">
+    <i class="fa-solid fa-barcode" style="margin-right: 10px;"></i>Barcode Scanner
+
+    <span class="header-buttons horizontal-group"
+          style="position:absolute;right:1rem;top:0.5rem;">
+        <button data-tooltip="Back" data-placement="bottom" style="padding: 0 0.3rem;"
+            hx-get="{% url 'calcounter:list_f' 'all' %}"
+            hx-target="#pantry-log"><i class="fa-solid fa-xmark"></i></button>
+    </span>
+</header>
+
+{% if error %}
+<p role="alert" style="color: var(--pico-color-red-500);">
+    <i class="fa-solid fa-triangle-exclamation"></i> {{ error }}
+</p>
+{% endif %}
+
+<div id="scanner-area" class="vertical-group" style="gap: 0.75rem;">
+    <!-- Camera preview -->
+    <div id="camera-container" style="position:relative; width:100%; display:none;">
+        <video id="barcode-video"
+               autoplay playsinline muted
+               style="width:100%; border-radius: 0.5rem; background:#000;"></video>
+        <div id="scan-overlay" style="
+            position:absolute; inset:0;
+            display:flex; align-items:center; justify-content:center;
+            pointer-events:none;">
+            <div style="
+                width:70%; height:35%;
+                border: 3px solid var(--pico-primary);
+                border-radius: 0.5rem;
+                box-shadow: 0 0 0 9999px rgba(0,0,0,0.4);
+            "></div>
+        </div>
+        <p id="scan-status" style="text-align:center; margin:0.5rem 0; font-size:0.85rem; color: var(--pico-muted-color);">
+            Point camera at barcode
+        </p>
+    </div>
+
+    <!-- Camera controls -->
+    <div class="horizontal-group" style="gap: 0.5rem;">
+        <button id="start-camera-btn" style="flex:1;"
+                onclick="startCamera()">
+            <i class="fa-solid fa-camera" style="margin-right:5px;"></i>Scan with Camera
+        </button>
+        <button id="stop-camera-btn" style="flex:1; display:none;"
+                onclick="stopCamera()">
+            <i class="fa-solid fa-stop" style="margin-right:5px;"></i>Stop Camera
+        </button>
+    </div>
+
+    <!-- Manual barcode entry -->
+    <div class="horizontal-group" style="gap: 0.5rem; align-items:flex-end;">
+        <div style="flex:1;">
+            <label for="barcode-input" style="font-size:0.85rem;">Enter barcode manually</label>
+            <input type="text" id="barcode-input"
+                   placeholder="e.g. 012345678901"
+                   inputmode="numeric"
+                   pattern="[0-9]*"
+                   value="{{ barcode|default:'' }}"
+                   style="margin-bottom:0;">
+        </div>
+        <button id="lookup-btn"
+                onclick="lookupBarcode(document.getElementById('barcode-input').value)"
+                style="height: fit-content;">
+            <i class="fa-solid fa-magnifying-glass"></i>
+        </button>
+    </div>
+
+    <div id="barcode-result" class="hidden vertical-group overflow-auto"></div>
+</div>
+
+<script>
+(function() {
+    let videoStream = null;
+    let scanInterval = null;
+    let isLookingUp = false;
+
+    window.startCamera = async function() {
+        const container = document.getElementById('camera-container');
+        const video = document.getElementById('barcode-video');
+        const startBtn = document.getElementById('start-camera-btn');
+        const stopBtn = document.getElementById('stop-camera-btn');
+        const status = document.getElementById('scan-status');
+
+        try {
+            videoStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }
+            });
+            video.srcObject = videoStream;
+            container.style.display = 'block';
+            startBtn.style.display = 'none';
+            stopBtn.style.display = 'flex';
+
+            if ('BarcodeDetector' in window) {
+                const detector = new BarcodeDetector({
+                    formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code']
+                });
+                scanInterval = setInterval(async () => {
+                    if (isLookingUp) return;
+                    try {
+                        const barcodes = await detector.detect(video);
+                        if (barcodes.length > 0) {
+                            const code = barcodes[0].rawValue;
+                            status.textContent = 'Detected: ' + code;
+                            stopCamera();
+                            lookupBarcode(code);
+                        }
+                    } catch (e) {
+                        // Detection frame error — ignore
+                    }
+                }, 400);
+            } else {
+                status.textContent = 'Camera ready — enter barcode manually below (BarcodeDetector not supported)';
+            }
+        } catch (err) {
+            status.textContent = 'Camera access denied or unavailable';
+            container.style.display = 'none';
+            startBtn.style.display = 'flex';
+            stopBtn.style.display = 'none';
+            console.error('Camera error:', err);
+        }
+    };
+
+    window.stopCamera = function() {
+        if (scanInterval) { clearInterval(scanInterval); scanInterval = null; }
+        if (videoStream) {
+            videoStream.getTracks().forEach(t => t.stop());
+            videoStream = null;
+        }
+        document.getElementById('camera-container').style.display = 'none';
+        document.getElementById('start-camera-btn').style.display = 'flex';
+        document.getElementById('stop-camera-btn').style.display = 'none';
+    };
+
+    window.lookupBarcode = function(barcode) {
+        barcode = (barcode || '').trim();
+        if (!barcode) return;
+        if (isLookingUp) return;
+        isLookingUp = true;
+
+        document.getElementById('barcode-input').value = barcode;
+        const result = document.getElementById('barcode-result');
+        result.classList.remove('hidden');
+        result.innerHTML = '<div aria-busy="true"></div>';
+
+        // Use HTMX to fetch the result
+        htmx.ajax('GET', '{% url "calcounter:barcode_lookup" %}?barcode=' + encodeURIComponent(barcode), {
+            target: '#barcode-result',
+            swap: 'innerHTML'
+        }).then(() => {
+            isLookingUp = false;
+        }).catch(() => {
+            isLookingUp = false;
+            result.innerHTML = '<p style="color:var(--pico-color-red-500);">Lookup failed. Try again.</p>';
+        });
+    };
+
+    // Allow Enter key on barcode input
+    document.getElementById('barcode-input').addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            lookupBarcode(this.value);
+        }
+    });
+})();
+</script>

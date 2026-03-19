@@ -66,11 +66,17 @@
 <p> Standard Serving: {{ gram }} grams per {{ amount }} {{modifier}}</p>
 
 <div class="horizontal-group">
+{% if from_barcode %}
+<button style="flex: 1;"
+    hx-get="{% url 'calcounter:barcode_scanner' %}"
+    hx-target="#pantry-log"> BACK </button>
+{% else %}
 <button style="flex: 1;"
     hx-on:click="
     document.getElementById('search-results').classList.toggle('hidden');
     document.getElementById('selected-food').classList.toggle('hidden');
     "> BACK </button>
+{% endif %}
 <button style="flex: 1;"
 	hx-post="{% url 'calcounter:add_p' food_id %}"
 	hx-trigger="click"

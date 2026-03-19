@@ -21,8 +21,10 @@
             hx-trigger="click"
             hx-swap="innerHTML swap:0.4s"><i class="fa-solid fa-bread-slice" style="margin-right: 5px;"></i>Search</button>
         <button style="flex: 1;"
-            data-tooltip="Coming Soon"
-            data-placement="top"><i class="fa-solid fa-camera" style="margin-right: 5px;"></i>Label</button>
+            hx-get="{% url 'calcounter:barcode_scanner' %}"
+            hx-target="#pantry-log"
+            hx-trigger="click"
+            hx-swap="innerHTML swap:0.4s"><i class="fa-solid fa-barcode" style="margin-right: 5px;"></i>Barcode</button>
     </div>
 </article>
 </dialog>

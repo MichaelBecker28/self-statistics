@@ -681,6 +681,107 @@ def get_specific_usda_item(request, fdcId):
 
 
 @login_required
+def barcode_scanner(request):
+    ''' Return barcode scanner UI '''
+    return render(request, 'calcounter/barcode_scanner.html')
+
+
+@login_required
+def barcode_lookup(request):
+    '''
+    Look up a food item by UPC/EAN barcode via USDA API.
+    GET ?barcode=<upc_code>
+    '''
+    barcode = (request.GET.get('barcode') or '').strip()
+    if not barcode:
+        return render(request, 'calcounter/barcode_scanner.html', {'error': 'No barcode provided'})
+
+    # Check if we already have this barcode stored as a food's fdc_id or via USDA UPC search
+    # First try a USDA search using gtinUpc parameter for branded foods
+    url = (
+        f"https://api.nal.usda.gov/fdc/v1/foods/search?"
+        f"api_key={USDA_KEY}&"
+        f"query={barcode}&"
+        f"dataType=Branded&"
+        f"pageSize=5"
+    )
+    r = requests.get(url)
+    foods = r.json().get("foods", [])
+
+    if not foods:
+        return render(request, 'calcounter/barcode_scanner.html', {
+            'error': f'No food found for barcode: {barcode}',
+            'barcode': barcode,
+        })
+
+    # Use the first result
+    food_data = foods[0]
+    fdcId = food_data['fdcId']
+
+    # Reuse existing food if already in DB
+    foodItem = Food.objects.filter(fdc_id=fdcId).first()
+    if not foodItem:
+        detail_url = f"https://api.nal.usda.gov/fdc/v1/food/{fdcId}?api_key={USDA_KEY}"
+        detail_response = requests.get(detail_url)
+        if detail_response.status_code != 200:
+            detail_url += "&format=abridged"
+            detail_response = requests.get(detail_url)
+            if detail_response.status_code != 200:
+                return render(request, 'calcounter/barcode_scanner.html', {
+                    'error': 'Error fetching food details from USDA',
+                    'barcode': barcode,
+                })
+        item = detail_response.json()
+        all_nutrients, servings = parse_usda_nutrients(item)
+        foodItem = Food.objects.create(
+            name=item.get("description"),
+            fdc_id=fdcId,
+            calories=int(all_nutrients.get(208, {}).get('value', 0)),
+            protein=int(all_nutrients.get(203, {}).get('value', 0)),
+            fat=int(all_nutrients.get(204, {}).get('value', 0)),
+            carb=int(all_nutrients.get(205, {}).get('value', 0)),
+            sugar=int(all_nutrients.get(269, {}).get('value', 0)),
+            fiber=int(all_nutrients.get(291, {}).get('value', 0)),
+            cholesterol=int(all_nutrients.get(601, {}).get('value', 0)),
+            calcium=all_nutrients.get(301, {}).get('value', 0),
+            iron=all_nutrients.get(303, {}).get('value', 0),
+            magnesium=all_nutrients.get(304, {}).get('value', 0),
+            potassium=all_nutrients.get(306, {}).get('value', 0),
+            sodium=all_nutrients.get(307, {}).get('value', 0),
+            zinc=all_nutrients.get(309, {}).get('value', 0),
+            vitamin_a=all_nutrients.get(320, {}).get('value', 0),
+            vitamin_b6=all_nutrients.get(415, {}).get('value', 0),
+            vitamin_b12=all_nutrients.get(418, {}).get('value', 0),
+            vitamin_c=all_nutrients.get(401, {}).get('value', 0),
+            vitamin_d=all_nutrients.get(328, {}).get('value', 0),
+            vitamin_e=all_nutrients.get(323, {}).get('value', 0),
+        )
+        FoodUnit.objects.get_or_create(
+            food=foodItem,
+            name="grams",
+            defaults={'gram_weight': 1, 'is_standard': True}
+        )
+        if servings:
+            for serving in servings:
+                FoodUnit.objects.get_or_create(
+                    food=foodItem,
+                    name=serving["modifier"],
+                    defaults={'gram_weight': serving["gram_weight"], 'is_standard': True}
+                )
+
+    final_data = foodItem.to_formatted_dict()
+    context = {
+        'food': final_data,
+        'food_id': foodItem.pk,
+        'gram': 100,
+        'amount': 1,
+        'modifier': "serving",
+        'from_barcode': True,
+    }
+    return render(request, 'calcounter/ingred.html', context)
+
+
+@login_required
 def meal_into_complexfood(request, meal_id):
     ''''''
     pass
